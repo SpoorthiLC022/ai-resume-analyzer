@@ -1,9 +1,35 @@
+const fs = require('fs');
 const mysql = require('mysql2/promise');
 const dotenv = require('dotenv');
 dotenv.config();
 
 let pool;
 let dbConnected = false;
+
+const buildSslConfig = () => {
+  if (process.env.DB_SSL !== 'true') {
+    return undefined;
+  }
+
+  const sslConfig = {
+    minVersion: 'TLSv1.2',
+    rejectUnauthorized: true,
+  };
+
+  const caEnv = process.env.DB_SSL_CA?.trim();
+  if (caEnv) {
+    if (caEnv.includes('BEGIN CERTIFICATE')) {
+      sslConfig.ca = caEnv.replace(/\\n/g, '\n');
+    } else {
+      if (!fs.existsSync(caEnv)) {
+        throw new Error(`DB_SSL_CA certificate file not found at path: ${caEnv}`);
+      }
+      sslConfig.ca = fs.readFileSync(caEnv, 'utf8');
+    }
+  }
+
+  return sslConfig;
+};
 
 const initDB = async () => {
   try {
@@ -19,11 +45,13 @@ const initDB = async () => {
       password: process.env.DB_PASSWORD || '',
       database: process.env.DB_NAME,
       port: Number(process.env.DB_PORT) || 3306,
-      ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
+      ssl: buildSslConfig(),
       waitForConnections: true,
       connectionLimit: 10,
       queueLimit: 0,
       connectTimeout: 10000,
+      enableKeepAlive: true,
+      keepAliveInitialDelay: 0,
     });
 
     await pool.query('SELECT 1');
@@ -84,4 +112,4 @@ const createTables = async () => {
 const getDB = () => pool;
 const isDBConnected = () => dbConnected;
 
-module.exports = { initDB, getDB, isDBConnected };
+module.exports = { initDB, getDB, isDBConnected, buildSslConfig };
