@@ -1,3 +1,4 @@
+const path = require('path');
 const { ResumeModel, AnalysisModel } = require('../models/resumeModel');
 const { parseResumeFile } = require('../utils/fileParser');
 const { analyzeResume, jobMatch } = require('../utils/aiService');
@@ -10,44 +11,43 @@ const uploadAndParse = async (req, res) => {
 
     const fileBuffer = req.file.buffer;
     const mimetype = req.file.mimetype;
-    
-    // Parse the file asynchronously into raw text directly from Buffer
+    const safeFilename = path.basename(req.file.originalname || 'resume.pdf').slice(0, 255);
+
     const parsedText = await parseResumeFile(fileBuffer, mimetype);
 
-    // Save record to DB tied to the JWT user
-    const userId = req.user ? req.user.id : null;
-    const resumeId = await ResumeModel.createResume(userId, "memory-buffer.pdf", parsedText);
+    const userId = req.user.id;
+    const resumeId = await ResumeModel.createResume(userId, safeFilename, parsedText);
 
-    res.status(201).json({ 
+    res.status(201).json({
       message: 'Resume uploaded and parsed successfully',
       resumeId,
-      parsedTextPreview: parsedText.substring(0, 200) + '...'
+      filename: safeFilename,
+      parsedTextPreview: parsedText.substring(0, 200) + (parsedText.length > 200 ? '...' : ''),
     });
   } catch (error) {
-    console.error('Upload Error:', error);
-    res.status(500).json({ error: error.message || 'File processing failed' });
+    console.error('Upload Error:', error.message);
+    res.status(400).json({ error: error.message || 'File processing failed' });
   }
 };
 
 const executeAnalysis = async (req, res) => {
   try {
     const { resumeId } = req.body;
-    if (!resumeId) return res.status(400).json({ error: 'Resume ID required' });
+    if (!resumeId) {
+      return res.status(400).json({ error: 'Resume ID required' });
+    }
 
-    // Ensure resume belongs to user or fetch text
     const resume = await ResumeModel.getResumeById(resumeId);
-    if (!resume) {
+    if (!resume || resume.user_id !== req.user.id) {
       return res.status(404).json({ error: 'Resume not found' });
     }
 
     if (!resume.parsed_text) {
-         return res.status(400).json({ error: 'Resume lacks parsed text' });
+      return res.status(400).json({ error: 'Resume lacks parsed text' });
     }
 
-    // Ping OpenAI
     const aiResult = await analyzeResume(resume.parsed_text);
 
-    // Save to Analysis relational DB
     const analysisId = await AnalysisModel.createAnalysis(
       resumeId,
       aiResult.score,
@@ -59,10 +59,10 @@ const executeAnalysis = async (req, res) => {
     res.json({
       message: 'Analysis complete',
       analysisId,
-      data: aiResult
+      data: aiResult,
     });
   } catch (error) {
-    console.error('Analysis Error:', error);
+    console.error('Analysis Error:', error.message);
     res.status(500).json({ error: 'Failed to analyze resume' });
   }
 };
@@ -70,20 +70,17 @@ const executeAnalysis = async (req, res) => {
 const executeJobMatch = async (req, res) => {
   try {
     const { resumeId, jobDescription } = req.body;
-    if (!resumeId || !jobDescription) {
-      return res.status(400).json({ error: 'Resume ID and Job Description required' });
+    if (!resumeId || typeof jobDescription !== 'string' || !jobDescription.trim()) {
+      return res.status(400).json({ error: 'Resume ID and Job Description are required' });
     }
 
-    // Authenticate boundary
     const resume = await ResumeModel.getResumeById(resumeId);
-    if (!resume) {
-        return res.status(404).json({ error: 'Resume not found' });
+    if (!resume || resume.user_id !== req.user.id) {
+      return res.status(404).json({ error: 'Resume not found' });
     }
 
-    // Ping OpenAI matchmaking
     const matchResult = await jobMatch(resume.parsed_text, jobDescription);
 
-    // Grab analysis record to update score
     const existingAnalysis = await AnalysisModel.getAnalysisByResumeId(resumeId);
     if (existingAnalysis) {
       await AnalysisModel.updateJobMatch(existingAnalysis.id, matchResult.match_percentage);
@@ -91,16 +88,15 @@ const executeJobMatch = async (req, res) => {
 
     res.json(matchResult);
   } catch (error) {
-    console.error('Job Match Error:', error);
+    console.error('Job Match Error:', error.message);
     res.status(500).json({ error: 'Failed to evaluate job match' });
   }
 };
 
 const getAnalysisResult = async (req, res) => {
   try {
-    const { id } = req.params; // resume_id
-    
-    // Auth boundary checking
+    const { id } = req.params;
+
     const resume = await ResumeModel.getResumeById(id);
     if (!resume || resume.user_id !== req.user.id) {
       return res.status(404).json({ error: 'Resume not found' });
@@ -113,8 +109,18 @@ const getAnalysisResult = async (req, res) => {
 
     res.json(analysis);
   } catch (error) {
-    console.error('Fetch Analysis Error:', error);
+    console.error('Fetch Analysis Error:', error.message);
     res.status(500).json({ error: 'Failed to fetch analysis' });
+  }
+};
+
+const getUserHistory = async (req, res) => {
+  try {
+    const records = await ResumeModel.getResumesByUserId(req.user.id);
+    res.json({ resumes: records });
+  } catch (error) {
+    console.error('Fetch History Error:', error.message);
+    res.status(500).json({ error: 'Failed to fetch resume history' });
   }
 };
 
@@ -122,5 +128,6 @@ module.exports = {
   uploadAndParse,
   executeAnalysis,
   executeJobMatch,
-  getAnalysisResult
+  getAnalysisResult,
+  getUserHistory,
 };

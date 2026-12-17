@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, ChevronRight, Check } from 'lucide-react';
 import { useAppContext } from '../context/AppContext';
@@ -58,7 +58,7 @@ const WalkthroughTour = () => {
           initial={{ opacity: 0, y: 20, scale: 0.95 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: -20, scale: 0.95 }}
-          className={`pointer-events-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl rounded-2xl w-full max-w-sm overflow-hidden flex flex-col ${currentStep.position !== 'fixed inset-0 m-auto' ? currentStep.position : 'm-auto'}`}
+          className={`relative z-10 pointer-events-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl rounded-2xl w-full max-w-sm overflow-hidden flex flex-col ${currentStep.position !== 'fixed inset-0 m-auto' ? currentStep.position : 'm-auto'}`}
         >
           <div className="flex justify-between items-center p-4 border-b border-slate-100 dark:border-slate-800">
             <h3 className="font-bold text-slate-900 dark:text-white truncate pr-4">{currentStep.title}</h3>

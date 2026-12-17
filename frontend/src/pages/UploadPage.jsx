@@ -9,66 +9,92 @@ import Loader from '../components/Loader';
 
 const UploadPage = () => {
   const [isUploading, setIsUploading] = useState(false);
+  const [jobDescription, setJobDescription] = useState('');
   const navigate = useNavigate();
-  const { setAnalysisData, addHistoryRecord, preferences } = useAppContext();
+  const { setAnalysisData, addHistoryRecord } = useAppContext();
 
   const handleUpload = async (file) => {
     setIsUploading(true);
     try {
-      // 1. Upload Buffer
       const uploadRes = await api.uploadResume(file);
       const resumeId = uploadRes.resumeId;
-      if (!resumeId) throw new Error("Missing resume ID");
+      if (!resumeId) throw new Error('Missing resume ID');
 
-      // 2. Trigger OpenAI inference
       const analysisRes = await api.analyzeResume(resumeId);
-      
-      // 3. Destructure and format for Context constraints
       const aiData = analysisRes.data;
+
+      let jobMatchResult = null;
+      if (jobDescription.trim()) {
+        const matchRes = await api.jobMatch(resumeId, jobDescription.trim());
+        if (matchRes.success) {
+          jobMatchResult = matchRes.data;
+        }
+      }
+
       const payload = {
-        resumeId: resumeId,
+        resumeId,
+        filename: uploadRes.filename || file.name,
         score: aiData.score || 0,
         skills: aiData.skills || [],
         missing: aiData.missing_keywords || [],
         suggestions: aiData.suggestions || [],
-        lastUpdated: new Date().toISOString()
+        jobMatchScore: jobMatchResult?.match_percentage ?? null,
+        jobMatchMissing: jobMatchResult?.missing_skills ?? [],
+        lastUpdated: new Date().toISOString(),
       };
 
       setAnalysisData(payload);
       addHistoryRecord(file.name || 'Uploaded_Resume', payload);
-      toast.success("Resume analyzed successfully!");
+      toast.success('Resume analyzed successfully!');
       navigate('/dashboard');
     } catch (error) {
-      toast.error("Failed to analyze resume. Please try again.");
+      const message =
+        error.response?.data?.error ||
+        error.message ||
+        'Failed to analyze resume. Please try again.';
+      toast.error(message);
     } finally {
       setIsUploading(false);
     }
   };
 
   return (
-    <div className="w-full h-[calc(100vh-4rem)] bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-4 transition-colors duration-200">
+    <div className="w-full min-h-[calc(100vh-4rem)] bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-4 transition-colors duration-200">
       <AnimatePresence mode="wait">
         {!isUploading ? (
-          <motion.div 
+          <motion.div
             key="uploader"
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -20 }}
-            className="w-full max-w-4xl flex flex-col items-center"
+            className="w-full max-w-4xl flex flex-col items-center space-y-6"
           >
-            <div className="text-center mb-10">
+            <div className="text-center mb-2">
               <h1 className="text-3xl md:text-4xl font-bold text-slate-900 dark:text-white mb-4 transition-colors">
                 Upload your Resume
               </h1>
               <p className="text-slate-600 dark:text-slate-400 max-w-lg mx-auto transition-colors">
-                Our AI will analyze your resume format, extract key skills, and provide tailored suggestions to improve your ATS score.
+                Upload a PDF or DOCX resume to extract skills, calculate your ATS score, and match against a target job description.
               </p>
             </div>
-            
+
             <FileUploader onUpload={handleUpload} />
+
+            <div className="w-full max-w-xl bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-sm">
+              <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-2">
+                Target Job Description (Optional)
+              </label>
+              <textarea
+                rows={4}
+                value={jobDescription}
+                onChange={(e) => setJobDescription(e.target.value)}
+                placeholder="Paste the job description here to automatically compute your Job Match % and missing skills..."
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-3 text-sm text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none"
+              />
+            </div>
           </motion.div>
         ) : (
-          <motion.div 
+          <motion.div
             key="loader"
             initial={{ opacity: 0, scale: 0.9 }}
             animate={{ opacity: 1, scale: 1 }}

@@ -3,26 +3,38 @@ const dotenv = require('dotenv');
 dotenv.config();
 
 let pool;
+let dbConnected = false;
 
 const initDB = async () => {
   try {
+    const required = ['DB_HOST', 'DB_USER', 'DB_NAME'];
+    const missing = required.filter((key) => !process.env[key]);
+    if (missing.length > 0) {
+      throw new Error(`Missing required database environment variables: ${missing.join(', ')}`);
+    }
+
     pool = mysql.createPool({
       host: process.env.DB_HOST,
       user: process.env.DB_USER,
-      password: process.env.DB_PASSWORD,
+      password: process.env.DB_PASSWORD || '',
       database: process.env.DB_NAME,
-      port: process.env.DB_PORT,
+      port: Number(process.env.DB_PORT) || 3306,
+      ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : undefined,
       waitForConnections: true,
       connectionLimit: 10,
       queueLimit: 0,
+      connectTimeout: 10000,
     });
 
+    await pool.query('SELECT 1');
+    dbConnected = true;
     console.log(`MySQL Connected to database: ${process.env.DB_NAME}`);
 
     await createTables();
   } catch (error) {
-    console.error("Database connection failed:", error);
-    process.exit(1);
+    dbConnected = false;
+    console.error('Database connection failed:', error.message);
+    throw error;
   }
 };
 
@@ -70,5 +82,6 @@ const createTables = async () => {
 };
 
 const getDB = () => pool;
+const isDBConnected = () => dbConnected;
 
-module.exports = { initDB, getDB };
+module.exports = { initDB, getDB, isDBConnected };

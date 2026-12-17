@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Download, Share2, RefreshCw, Wand2, Search, X, LayoutTemplate, Zap, CheckCircle2 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -14,7 +15,8 @@ const SkeletonBase = ({ className }) => (
 );
 
 const DashboardPage = () => {
-  const { analysisData, setAnalysisData, addHistoryRecord, history, preferences } = useAppContext();
+  const navigate = useNavigate();
+  const { analysisData, setAnalysisData, addHistoryRecord, syncHistoryFromBackend, history, preferences } = useAppContext();
   const [isReanalyzing, setIsReanalyzing] = useState(false);
   const [initialLoading, setInitialLoading] = useState(!analysisData);
 
@@ -31,27 +33,43 @@ const DashboardPage = () => {
     if (!analysisData) {
       const fetchInitial = async () => {
         try {
-          const res = await api.getAnalysis();
-          setAnalysisData(res.data);
-        } catch (err) {
-          toast.error("Failed to fetch dashboard data");
+          const records = await syncHistoryFromBackend();
+          if (records && records.length > 0 && records[0].data) {
+            setAnalysisData(records[0].data);
+          }
+        } catch {
+          toast.error('Failed to fetch dashboard data');
         } finally {
           setInitialLoading(false);
         }
       };
       fetchInitial();
     }
-  }, [analysisData, setAnalysisData]);
+  }, [analysisData, setAnalysisData, syncHistoryFromBackend]);
 
   const handleReanalyze = async () => {
+    if (!analysisData?.resumeId) {
+      toast.error('No resume selected. Please upload a resume first.');
+      navigate('/upload');
+      return;
+    }
     setIsReanalyzing(true);
     try {
-      const response = await api.reAnalyze(preferences);
-      setAnalysisData(response.data);
-      addHistoryRecord("Re-Analysis_Result", response.data);
-      toast.success(response.message);
+      const response = await api.analyzeResume(analysisData.resumeId);
+      const aiData = response.data;
+      const updated = {
+        ...analysisData,
+        score: aiData.score || 0,
+        skills: aiData.skills || [],
+        missing: aiData.missing_keywords || [],
+        suggestions: aiData.suggestions || [],
+        lastUpdated: new Date().toISOString(),
+      };
+      setAnalysisData(updated);
+      addHistoryRecord(analysisData.filename || 'Re-Analyzed_Resume', updated);
+      toast.success(response.message || 'Re-analysis complete!');
     } catch (error) {
-      toast.error("Re-analysis failed.");
+      toast.error(error.response?.data?.error || 'Re-analysis failed.');
     } finally {
       setIsReanalyzing(false);
     }
@@ -107,7 +125,7 @@ const DashboardPage = () => {
           ]
         });
       }
-    } catch (err) {
+    } catch {
       toast.error("Failed to analyze job match");
     } finally {
       setIsGapLoading(false);
@@ -119,7 +137,7 @@ const DashboardPage = () => {
       const shareUrl = `${window.location.origin}/report/${Math.random().toString(36).substring(2, 10)}`;
       await navigator.clipboard.writeText(shareUrl);
       toast.success(`Shareable link copied:\n${shareUrl}`);
-    } catch (err) {
+    } catch {
       toast.error("Failed to copy link");
     }
   };
@@ -166,15 +184,19 @@ const DashboardPage = () => {
       doc.setFont("helvetica", "normal");
       doc.setFontSize(11);
       yOffset += 10;
-      analysisData.suggestions.forEach(suggestion => {
+      analysisData.suggestions.forEach((suggestion) => {
         const textLines = doc.splitTextToSize(`- ${suggestion}`, 170);
+        if (yOffset + textLines.length * 6 > 280) {
+          doc.addPage();
+          yOffset = 20;
+        }
         doc.text(textLines, 20, yOffset);
-        yOffset += (textLines.length * 6) + 2;
+        yOffset += textLines.length * 6 + 2;
       });
 
       doc.save("Resume_Analysis_Report.pdf");
       toast.success("Resume analysis exported successfully");
-    } catch (error) {
+    } catch {
       toast.error("Failed to generate PDF");
     }
   };
@@ -206,7 +228,7 @@ const DashboardPage = () => {
               <Search size={16} /> <span>Job Match Analyzer</span>
             </button>
             <div className="hidden sm:block w-px h-6 bg-slate-300 dark:bg-slate-700 mx-1"></div>
-            <button onClick={() => window.location.href = '/'} disabled={loading} className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-medium rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors shadow-sm">
+            <button onClick={() => navigate('/upload')} disabled={loading} className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-medium rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors shadow-sm">
               <span className="hidden sm:inline">Upload Another Resume</span>
             </button>
             <button onClick={handleReanalyze} disabled={loading} className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-medium rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors shadow-sm">

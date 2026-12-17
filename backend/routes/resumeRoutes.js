@@ -1,37 +1,37 @@
 const express = require('express');
 const router = express.Router();
 const multer = require('multer');
-const path = require('path');
-const fs = require('fs');
 
-const { uploadAndParse, executeAnalysis, executeJobMatch, getAnalysisResult } = require('../controllers/resumeController');
+const {
+  uploadAndParse,
+  executeAnalysis,
+  executeJobMatch,
+  getAnalysisResult,
+  getUserHistory,
+} = require('../controllers/resumeController');
 const authMiddleware = require('../middleware/authMiddleware');
 
-// Ensure uploads folder exists gracefully
-const uploadDir = path.join(__dirname, '../uploads');
-if (!fs.existsSync(uploadDir)) {
-  fs.mkdirSync(uploadDir, { recursive: true });
-}
+const ALLOWED_MIMETYPES = new Set([
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+]);
 
-// Secure Render environments mapping Buffer over ephemeral disk directories
-const storage = multer.memoryStorage();
-
-const upload = multer({ 
-  storage: storage,
-  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB limit
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
-    if (file.mimetype === 'application/pdf' || 
-        file.mimetype === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' || 
-        file.mimetype === 'application/msword') {
+    if (ALLOWED_MIMETYPES.has(file.mimetype)) {
       cb(null, true);
     } else {
-      cb(new Error('Only .pdf and .docx format allowed!'), false);
+      cb(new Error('Only .pdf and .docx formats are allowed!'), false);
     }
-  }
+  },
 });
 
-router.post('/upload', upload.single('resume'), uploadAndParse);
-router.post('/analyze', executeAnalysis);
-router.post('/job-match', executeJobMatch);
+router.post('/upload', authMiddleware, upload.single('resume'), uploadAndParse);
+router.post('/analyze', authMiddleware, executeAnalysis);
+router.post('/job-match', authMiddleware, executeJobMatch);
+router.get('/resumes', authMiddleware, getUserHistory);
+router.get('/analysis/:id', authMiddleware, getAnalysisResult);
 
 module.exports = router;
